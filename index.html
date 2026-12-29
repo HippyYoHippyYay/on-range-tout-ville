@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1b1118">
+<title>On range tout !</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='17' r='12' fill='%23ffb84d'/><circle cx='7' cy='7' r='5' fill='%23ffb84d'/><circle cx='25' cy='7' r='5' fill='%23ffb84d'/><circle cx='12' cy='15' r='2' fill='%232b2230'/><circle cx='20' cy='15' r='2' fill='%232b2230'/><path d='M11 21q5 5 10 0' stroke='%232b2230' stroke-width='2' fill='none'/></svg>">
+<style>
+html, body { margin: 0; height: 100%; background: #1b1118; color: #fff6e6; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; font-family: system-ui, "Segoe UI", Roboto, sans-serif }
+#canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; outline: none }
+#front { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3.2vmin; text-align: center; padding: 20px; box-sizing: border-box; background: radial-gradient(120% 90% at 50% 20%, #4a2a3c, #1b1118); transition: opacity .6s }
+h1 { margin: 0; font-size: clamp(34px, 10vmin, 84px); line-height: 1.05 }
+h2 { margin: 0; font-size: clamp(18px, 4.4vmin, 34px); color: #ffb84d; font-weight: 600 }
+p { margin: 0; font-size: clamp(16px, 3.8vmin, 24px); max-width: 34em; opacity: .92 }
+button { font: inherit; font-weight: 700; font-size: clamp(24px, 6vmin, 40px); color: #fff; background: #d8567c; border: 0; border-radius: 999px; padding: .55em 1.6em; box-shadow: 0 6px 0 #9c3557 }
+button:active { transform: translateY(4px); box-shadow: 0 2px 0 #9c3557 }
+input { font: inherit; font-size: clamp(20px, 4.6vmin, 28px); padding: .5em .8em; width: min(80vw, 15em); border-radius: 14px; border: 3px solid #ffb84d; background: #fff6e6; color: #2b2230; text-align: center; -webkit-user-select: text; user-select: text }
+form { display: flex; flex-direction: column; align-items: center; gap: 3vmin }
+#bar { width: min(70vw, 460px); height: 16px; border-radius: 8px; background: #ffffff26; overflow: hidden }
+#bar i { display: block; height: 100%; width: 0; background: #ffb84d; border-radius: 8px; transition: width .25s }
+#turn { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 24px; background: #1b1118f2; text-align: center; padding: 24px }
+#turn span { font-size: 90px; animation: turn 2.4s infinite }
+@keyframes turn { 0%, 25% { transform: rotate(0) } 60%, 100% { transform: rotate(-90deg) } }
+@media (orientation: portrait) and (pointer: coarse) { body.playing #turn { display: flex } }
+[hidden] { display: none !important }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0">Ton navigateur ne sait pas afficher le jeu.</canvas>
+<div id="front">
+  <h1>On range tout !</h1><h2>Opération lendemain de Noël</h2>
+  <form id="ask" hidden><p>Le mot de passe, s'il te plaît :</p><input id="word" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Mot de passe"><button>Entrer</button></form>
+  <button id="play" hidden>Jouer</button>
+  <div id="bar" hidden><i></i></div>
+  <p id="note"></p>
+</div>
+<div id="turn"><span>📱</span><p>Tourne ton téléphone sur le côté</p></div>
+<script src="index.js"></script>
+<script>
+const CONF = {"salt": "ccdbb452b7ed17d9f3c7aea14f4c413c", "rounds": 600000, "files": {"wasm": {"size": 39514754, "parts": [["d/2008e72ff3bad72d.bin", 10054786]]}, "etc2": {"size": 137053040, "parts": [["d/3fed2a0897bbf2ff.bin", 18874396], ["d/85df545fb685bd72.bin", 18874396], ["d/a31fde9d6ee02c4e.bin", 18874396], ["d/9f7454a2a1646ac7.bin", 8758435]]}, "s3tc": {"size": 137053040, "parts": [["d/117345337f013a3d.bin", 18874396], ["d/0f726e737e373cae.bin", 18874396], ["d/eea36684aa94d340.bin", 18874396], ["d/e34123eb963e6de0.bin", 6361471]]}}, "test": false, "town": ["d/afca1efea9fd6206.bin", 12849], "version": "0698bb02f934"}, $ = id => document.getElementById(id), touch = matchMedia("(pointer: coarse)").matches, query = new URLSearchParams(location.search)
+const hex = s => Uint8Array.from(s.match(/../g), b => parseInt(b, 16)), note = t => { $("note").textContent = t }, show = (id, on) => { $(id).hidden = !on }
+// phones and tablets read one kind of compressed picture, most computers another: only the data that fits is fetched
+const packs = (() => { const g = document.createElement("canvas").getContext("webgl2"); return !g ? "" : g.getExtension("WEBGL_compressed_texture_etc") ? "etc2" : g.getExtension("WEBGL_compressed_texture_s3tc") ? "s3tc" : "etc2" })(), NEED = { "index.wasm": "wasm", "index.pck": packs || "etc2" }
+const total = Object.values(NEED).map(k => CONF.files[k]).reduce((a, f) => a + f.parts.reduce((b, p) => b + p[1], 0), 0)
+let key = null, got = 0, started = false, files = null, ready = 0
+const bar = v => { $("bar").firstElementChild.style.width = Math.round(100 * v) + "%" }
+
+async function unlock(word) {
+	const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(word), "PBKDF2", false, ["deriveKey"])
+	return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: hex(CONF.salt), iterations: CONF.rounds }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"])
+}
+
+const STORE = CONF.town ? "rangetout-ville" : "rangetout"      // both versions may live at the same host
+// pieces stay in the phone's own store, still encrypted: the second time nothing is downloaded
+async function piece(path, size, tell) {
+	const store = await caches.open(STORE).catch(() => null), old = store && await store.match(path)
+	if (old) { const b = await old.arrayBuffer(); if (b.byteLength === size) { tell(size); return b } }
+	for (let go = 0; ; go++) {
+		let n = 0
+		try {
+			const r = await fetch(path); if (!r.ok) throw new Error(r.status)
+			const out = new Uint8Array(size), read = r.body.getReader()
+			for (;;) { const { done, value } = await read.read(); if (done) break; out.set(value, n); n += value.length; tell(value.length) }
+			if (n !== size) throw new Error("short")
+			if (store) store.put(path, new Response(out.slice())).catch(() => {})
+			return out.buffer
+		} catch (e) { tell(-n); if (go > 4) throw new Error("net"); await new Promise(f => setTimeout(f, 800 * 2 ** go)) }
+	}
+}
+
+// after an update the pieces of the old version only take up room
+async function tidy() {
+	if (CONF.town && !list) return
+	const store = await caches.open(STORE), now = new Set([...Object.values(CONF.files).flatMap(f => f.parts.map(p => p[0])), ...(CONF.town ? [CONF.town[0], ...Object.values(list.files).map(p => p[0])] : [])].map(p => new URL(p, location.href).href))
+	for (const r of await store.keys()) if (!now.has(r.url)) await store.delete(r)
+}
+
+async function load(name) {
+	const f = CONF.files[NEED[name]], tell = n => { got += n; bar(got / total * 0.9) }, plain = []
+	for (let i = 0; i < f.parts.length; i++) {
+		const b = await piece(f.parts[i][0], f.parts[i][1], tell)
+		plain.push(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12), additionalData: new TextEncoder().encode(NEED[name] + ":" + i) }, key, b.slice(12)).catch(() => { throw new Error("word") }))
+	}
+	const stream = new Blob(plain).stream().pipeThrough(new DecompressionStream("gzip"))
+	return new Response(stream, { headers: { "Content-Type": name.endsWith(".wasm") ? "application/wasm" : "application/octet-stream", "Content-Length": f.size } })
+}
+
+// The town comes in pieces while one plays (scripts/town_light.gd asks): what is needed now goes first, what may be needed soon is only put into the store. It never gives up, the game waits.
+let list = null; const now = [], soon = [], way = new Map(), kept = new Set(); let busy = 0, all = 0, came = 0; window.townShare = 0
+const open_ = (b, about) => crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12), additionalData: new TextEncoder().encode(about) }, key, b.slice(12))
+const flat = b => new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()
+function raw(name, tell) {
+	if (!way.has(name)) way.set(name, (async () => { for (;;) { try { const b = await piece(...list.files[name], tell); kept.add(name); return b } catch (e) { await new Promise(f => setTimeout(f, 4000)) } } })().finally(() => way.delete(name)))
+	return way.get(name)
+}
+function step() {
+	while (now.length && busy < 5) { const [name, give] = now.shift(); busy++; bring(name, give).finally(() => { busy--; step() }) }
+	while (soon.length && busy < 2) { busy++; raw(soon.shift(), () => {}).finally(() => { busy--; step() }) }
+}
+async function bring(name, give) {
+	for (;;) {
+		const b = await raw(name, n => { came += n; window.townShare = came / all })
+		try { give(name, await flat(await open_(b, "town:" + name))); break } catch (e) { console.error(name, e); const s = await caches.open(STORE).catch(() => null); if (s) await s.delete(list.files[name][0]); await new Promise(f => setTimeout(f, 1000)) }      // damaged on the way: once more
+	}
+	if (!now.length && busy < 2) { all = came = 0; window.townShare = 1 }
+}
+window.townPiece = (name, give) => { const i = soon.indexOf(name); if (i >= 0) soon.splice(i, 1); if (!list.files[name]) return console.error("no piece " + name); if (!busy) all = came = 0; all += list.files[name][1]; window.townShare = came / all; now.push([name, give]); step() }
+window.townSoon = name => { if (!list.files[name] || kept.has(name) || soon.includes(name) || way.has(name)) return; soon.push(name); if (soon.length > 60) soon.shift(); step() }
+// while somebody still tidies the flat, the way out is made ready
+function ahead() { if (!list || (navigator.connection && navigator.connection.saveData)) return; for (const n of ["pics_" + packs, ...list.first]) window.townSoon(n) }
+
+// Godot first prepares every drawing program for all kinds of lamps, a second each on some machines. This version has none (world.gd::_glow), so that part is cut out before the browser gets to see it.
+if (window.WebGL2RenderingContext) {
+	const P = WebGL2RenderingContext.prototype, give = P.shaderSource, no = ["DIRECTIONAL", "OMNI", "SPOT", "AREA"].map(k => `#define DISABLE_LIGHT_${k}\n`).join("") + "#define DISABLE_LIGHTMAP\n#define DISABLE_FOG\n"
+	P.shaderSource = function (s, t) { return give.call(this, s, t.replace("#define BASE_PASS\n", no + "#define BASE_PASS\n")) }
+	// Once a picture the engine asks whether the scissors are on, and the browser waits for the graphics chip to answer (9 ms). Remembering it costs nothing.
+	const CUT = 0xC11, cut = new WeakMap(), on = P.enable, off = P.disable, ask = P.getParameter
+	P.enable = function (w) { if (w === CUT) cut.set(this, true); return on.call(this, w) }
+	P.disable = function (w) { if (w === CUT) cut.set(this, false); return off.call(this, w) }
+	P.getParameter = function (w) { return w === CUT ? cut.get(this) || false : ask.call(this, w) }
+}
+const real = window.fetch.bind(window)
+window.fetch = (u, o) => { const n = String(u.url || u).split("/").pop().split("?")[0]; return files && files[n] ? files[n] : real(u, o) }
+
+async function enter(word) {
+	show("ask", false); show("bar", true); note("Un instant, on ouvre la porte…")
+	try {
+		key = await unlock(word); const one = CONF.files.wasm.parts[0]
+		const probe = await piece(one[0], one[1], n => { bar(Math.max(0, n) / total) })          // the smallest file says whether the password is right
+		await crypto.subtle.decrypt({ name: "AES-GCM", iv: probe.slice(0, 12), additionalData: new TextEncoder().encode("wasm:0") }, key, probe.slice(12)).catch(() => { throw new Error("word") })
+	} catch (e) {
+		show("bar", false); show("ask", true); if (e.message === "word") { try { localStorage.removeItem("mot") } catch (_) {} }
+		note(e.message === "word" ? "Ce n'est pas le bon mot de passe." : "Pas de connexion. Réessaie dans un instant."); return
+	}
+	try { localStorage.setItem("mot", word) } catch (_) {}
+	if (CONF.town) (async () => { for (;;) { try { list = JSON.parse(new TextDecoder().decode(await flat(await open_(await piece(...CONF.town, () => {}), "town")))); return ready && ahead() } catch (e) { await new Promise(f => setTimeout(f, 3000)) } } })()
+	const wait = {}; for (const n in NEED) { wait[n] = load(n); wait[n].catch(e => { note("Le téléchargement s'est arrêté. Recharge la page pour continuer."); console.error(e) }) }
+	files = wait; show("play", true); note(touch ? "Tourne ton téléphone sur le côté, puis touche « Jouer »." : "")
+	if (query.has("auto")) play()
+}
+
+async function full() {
+	if (!touch || document.fullscreenElement || !document.documentElement.requestFullscreen) return
+	try { await document.documentElement.requestFullscreen({ navigationUI: "hide" }); await screen.orientation.lock("landscape") } catch (_) {}
+}
+
+function play() {
+	if (started) return; started = true; full(); show("play", false); note("On télécharge l'appartement… (une seule fois)"); document.body.classList.add("playing")
+	if (navigator.wakeLock) { const keep = () => navigator.wakeLock.request("screen").catch(() => {}); keep(); document.addEventListener("visibilitychange", () => { if (!document.hidden) keep() }) }
+	const args = []; if (touch) args.push("--touch"); if (CONF.test && query.has("args")) args.push(...query.get("args").split(","))
+	const engine = new Engine({ args: args.length ? ["--", ...args] : [], canvas: $("canvas"), canvasResizePolicy: 2, executable: "index", focusCanvas: true, gdextensionLibs: [], serviceWorker: "", ensureCrossOriginIsolationHeaders: false, fileSizes: { "index.pck": CONF.files[NEED["index.pck"]].size, "index.wasm": CONF.files.wasm.size } })
+	const miss = Engine.getMissingFeatures({ threads: false }); if (miss.length) { note("Ce navigateur est trop ancien pour le jeu. Essaie avec Chrome à jour."); console.error(miss.join(", ")); return }
+	engine.startGame({ onProgress: (now, all) => { if (all > 0 && now >= all) note("On allume les lumières…") } }).catch(e => { console.error(e); note("Le jeu n'a pas démarré. Ferme les autres onglets et recharge la page.") })
+}
+
+window.onWarm = v => { bar(0.9 + 0.1 * v); note("On allume les lumières…") }
+window.onReady = () => { ready = performance.now(); tidy().catch(() => {}); ahead(); bar(1); $("front").style.opacity = 0; setTimeout(() => show("front", false), 700); $("canvas").focus() }
+document.addEventListener("pointerup", () => { if (started) full() })
+document.addEventListener("contextmenu", e => e.preventDefault())
+$("canvas").addEventListener("webglcontextlost", e => { e.preventDefault(); show("front", true); $("front").style.opacity = 1; note("Le téléphone a mis le jeu en pause."); $("play").hidden = false; $("play").textContent = "Reprendre"; $("play").onclick = () => location.reload() })
+$("play").onclick = play
+$("ask").onsubmit = e => { e.preventDefault(); const w = $("word").value.trim().toLowerCase(); $("word").blur(); if (w) enter(w) }
+
+if (CONF.town) document.querySelector("h2").textContent = "L'appartement, la ville et le donut géant"
+if (!window.isSecureContext || !window.crypto || !crypto.subtle || !window.DecompressionStream || !packs) note("Ce navigateur est trop ancien pour le jeu. Essaie avec Chrome à jour.")
+else { let w = decodeURIComponent(location.hash.slice(1)); try { w = w || localStorage.getItem("mot") || "" } catch (_) {} if (w) enter(w); else show("ask", true) }
+</script>
+</body>
+</html>
